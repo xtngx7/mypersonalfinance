@@ -805,9 +805,9 @@ Pregunta: ${pQuery.trim()}`;
       <div style={{paddingBottom:"40px"}}>
         <div style={{display:"flex",alignItems:"center",padding:"52px 24px 20px"}}>{renderBackBtn({target:"home"})}<div><div style={{fontSize:"17px",fontWeight:"600"}}>📊 Vista mensual</div><div style={{fontSize:"12px",color:C.muted,marginTop:"2px",textTransform:"capitalize"}}>{monthName}</div></div></div>
         <div style={{margin:"0 20px 16px",padding:"20px 24px",background:C.surface,borderRadius:"20px",border:`1px solid ${C.border}`}}>
-          {row("💰 Ingreso" v={`+€${cfg.income.toFixed(2)}`} c="#00D9A5"/>
-          {row("🔁 Gastos fijos" v={`–€${fixedTotal.toFixed(2)}`} c="#FF4757"/>
-          {row("🛒 Variable registrado" v={`–€${mSpent.toFixed(2)}`} c="#FF4757"/>
+          {row("💰 Ingreso", `+€${cfg.income.toFixed(2)}`, "#00D9A5")}
+          {row("🔁 Gastos fijos", `–€${fixedTotal.toFixed(2)}`, "#FF4757")}
+          {row("🛒 Variable registrado", `-€${mSpent.toFixed(2)}`, "#FF4757")}
           <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"14px 0 0"}}>
             <span style={{fontSize:"14px",fontWeight:"600",color:C.text}}>Libre estimado</span>
             <span style={{fontFamily:"'Space Mono', monospace",fontSize:"20px",fontWeight:"700",color:libre>=0?"#00D9A5":"#FF4757"}}>{libre>=0?"+":"–"}€{Math.abs(libre).toFixed(2)}</span>
