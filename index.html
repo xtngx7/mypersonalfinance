@@ -15,6 +15,12 @@
 </head>
 <body>
   <div id="root"></div>
+  <div id="loading-spinner" style="position:fixed;top:0;left:0;right:0;bottom:0;background:#07090F;display:flex;align-items:center;justify-content:center;z-index:9999;font-family:sans-serif">
+    <div style="text-align:center">
+      <div style="font-size:48px;margin-bottom:16px">⏳</div>
+      <div style="color:#F0F2F8;font-size:14px">Cargando...</div>
+    </div>
+  </div>
   <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
   <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
@@ -110,6 +116,25 @@ const SYS_FRENO = `Eres el freno de impulsos de Antonio (TDAH). Creas fricción 
 REGLAS: Exactamente 2 preguntas. P1: necesidad real. P2: impacto semanal o alternativa. Máx 2 líneas cada una. Al final de P2 escribe: DECISION_TIME`;
 
 // ═══════════════════════════════════════════════════
+//  ERROR BOUNDARY
+// ═══════════════════════════════════════════════════
+class ErrorBoundary extends React.Component {
+  constructor(props) { super(props); this.state = { hasError: false, error: null }; }
+  static getDerivedStateFromError(error) { return { hasError: true, error }; }
+  render() {
+    if (this.state.hasError) {
+      return React.createElement('div', { style: { width: '100%', maxWidth: '390px', minHeight: '100vh', background: '#07090F', fontFamily: "'Outfit', sans-serif", color: '#F0F2F8', margin: '0 auto', padding: '40px 24px', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' } },
+        React.createElement('div', { style: { fontSize: '48px', marginBottom: '16px' } }, '😵'),
+        React.createElement('div', { style: { fontSize: '17px', fontWeight: '600', marginBottom: '12px', textAlign: 'center' } }, 'Algo salió mal'),
+        React.createElement('div', { style: { fontSize: '13px', color: '#4A5568', marginBottom: '24px', textAlign: 'center', lineHeight: '1.6' } }, this.state.error?.message || 'La app encontró un error inesperado.'),
+        React.createElement('button', { onClick: () => window.location.reload(), style: { padding: '12px 24px', borderRadius: '12px', background: '#00D9A5', border: 'none', color: '#000', fontSize: '15px', fontWeight: '700', cursor: 'pointer', fontFamily: "'Outfit', sans-serif" } }, 'Recargar')
+      );
+    }
+    return this.props.children;
+  }
+}
+
+// ═══════════════════════════════════════════════════
 //  MAIN COMPONENT
 // ═══════════════════════════════════════════════════
 function App() {
@@ -159,11 +184,14 @@ function App() {
   const [editIncome,    setEditIncome]    = useState(false);
   const [incomeInput,   setIncomeInput]   = useState("");
   const [weeklyInput,   setWeeklyInput]   = useState("");
+  const [keyInput,      setKeyInput]      = useState("");
 
   // ── Toast & refs ──
   const [toast,       setToast]       = useState(null);
   const mondayShown   = useRef(false);
   const frenoEndRef   = useRef(null);
+
+  useEffect(()=>{ const s=document.getElementById('loading-spinner'); if(s) s.style.display='none'; },[]);
 
   // ═══════════════════════════════════════════════════
   //  DERIVED VALUES (always up to date, no stale state)
@@ -200,20 +228,22 @@ function App() {
     })();
   },[]);
 
-  const saveTxns = async d => { try { localStorage.setItem(KEY,      JSON.stringify(d)); } catch {} };
-  const saveSubs = async d => { try { localStorage.setItem(KEY_SUBS, JSON.stringify(d)); } catch {} };
-  const saveCfgS = async d => { try { localStorage.setItem(KEY_CFG,  JSON.stringify(d)); } catch {} };
+  const saveTxns = async d => { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch (e) { popToast("⚠️ Error al guardar gastos"); console.error(e); } };
+  const saveSubs = async d => { try { localStorage.setItem(KEY_SUBS, JSON.stringify(d)); } catch (e) { popToast("⚠️ Error al guardar fijos"); console.error(e); } };
+  const saveCfgS = async d => { try { localStorage.setItem(KEY_CFG, JSON.stringify(d)); } catch (e) { popToast("⚠️ Error al guardar config"); console.error(e); } };
 
   // ── Monday check-in ──
   useEffect(()=>{
-    if (mondayShown.current||txns.length===0) return;
+    const today = new Date().toISOString().split('T')[0];
+    const lastMondayShown = localStorage.getItem('mondayShown-date');
+    if (lastMondayShown===today||txns.length===0) return;
     if (new Date().getDay()!==1) return;
     const { s:ls, e:le } = lastWeekBounds();
     const lwt = txns.filter(t=>{ const d=new Date(t.date); return d>=ls&&d<=le; });
     if (!lwt.length) return;
     const totalSpent = lwt.reduce((a,t)=>a+t.amount,0);
     const byCategory = CATS.map(c=>({...c,total:lwt.filter(t=>t.category===c.id).reduce((s,t)=>s+t.amount,0)})).filter(c=>c.total>0).sort((a,b)=>b.total-a.total);
-    setLastWeekStats({totalSpent,byCategory}); setMondayModal(true); mondayShown.current=true;
+    setLastWeekStats({totalSpent,byCategory}); setMondayModal(true); localStorage.setItem('mondayShown-date',today);
   },[txns]);
 
   useEffect(()=>{ frenoEndRef.current?.scrollIntoView({behavior:"smooth"}); },[frenoMsgs,frenoLoading]);
@@ -253,8 +283,10 @@ function App() {
     } else {
       up = [{id:Date.now(),amount:a,category:selCat,note:noteVal.trim(),date:new Date().toISOString()},...txns];
     }
+    const newSpent = up.filter(t=>{ const d=new Date(t.date); return d>=ws&&d<=we; }).reduce((a,t)=>a+t.amount, 0);
+    const newRem = WEEKLY - newSpent;
     setTxns(up); await saveTxns(up);
-    const after = rem - (editId ? 0 : a);
+    const after = newRem;
     setView("home");
     if (editId) popToast("✓ Gasto actualizado");
     else if (after>=0) popToast(`✓ Apuntado · Quedan €${after.toFixed(2)}`);
@@ -269,7 +301,9 @@ function App() {
   //  SUBS & CONFIG HANDLERS
   // ═══════════════════════════════════════════════════
   const commitSub = async (id, form) => {
-    const up = subs.map(s => s.id===id ? {...s,...form,amount:parseFloat(form.amount)||s.amount,billingDay:parseInt(form.billingDay)||s.billingDay} : s);
+    const bd = parseInt(form.billingDay)||1;
+    if (bd<1||bd>31) { popToast("⚠️ Día debe estar entre 1-31"); return; }
+    const up = subs.map(s => s.id===id ? {...s,...form,amount:parseFloat(form.amount)||s.amount,billingDay:bd} : s);
     setSubs(up); await saveSubs(up); setEditingSubId(null); popToast("✓ Guardado");
   };
 
@@ -279,7 +313,9 @@ function App() {
 
   const addSub = async () => {
     if (!newForm.name.trim()||!newForm.amount) return;
-    const ns = {id:`c-${Date.now()}`,name:newForm.name.trim(),amount:parseFloat(newForm.amount)||0,icon:newForm.icon,active:true,billingDay:parseInt(newForm.billingDay)||1};
+    const bd = parseInt(newForm.billingDay)||1;
+    if (bd<1||bd>31) { popToast("⚠️ Día debe estar entre 1-31"); return; }
+    const ns = {id:`c-${Date.now()}`,name:newForm.name.trim(),amount:parseFloat(newForm.amount)||0,icon:newForm.icon,active:true,billingDay:bd};
     const up = [...subs,ns]; setSubs(up); await saveSubs(up);
     setAddingNew(false); setNewForm({name:"",amount:"",icon:"💳",billingDay:"1"}); popToast(`✓ ${ns.name} añadido`);
   };
@@ -307,8 +343,9 @@ function App() {
           generationConfig: { temperature: 0.7, maxOutputTokens: 400 }
         })
       });
+      if (!res.ok) return `Error HTTP ${res.status}: ${res.statusText}`;
       const d = await res.json();
-      if (d.error) return `Error: ${d.error.message}`;
+      if (d.error) return `Error: ${d.error.message || JSON.stringify(d.error)}`;
       return d.candidates?.[0]?.content?.parts?.[0]?.text || "Sin respuesta.";
     } catch { return "Error de conexión."; }
   };
@@ -893,10 +930,10 @@ Pregunta: ${pQuery.trim()}`;
   const renderApiKey = () => {
     const saved = localStorage.getItem("gemini-key");
     const saveKey = () => {
-      const k = incomeInput.trim();
+      const k = keyInput.trim();
       if (!k) return;
       localStorage.setItem("gemini-key", k);
-      setIncomeInput("");
+      setKeyInput("");
       setView("home");
       popToast("✓ API key guardada");
     };
@@ -925,15 +962,15 @@ Pregunta: ${pQuery.trim()}`;
         )}
         <div style={{margin:"0 20px 14px"}}>
           <input
-            value={incomeInput}
-            onChange={e=>setIncomeInput(e.target.value)}
+            value={keyInput}
+            onChange={e=>setKeyInput(e.target.value)}
             placeholder="AIza..."
             type="password"
             style={{width:"100%",boxSizing:"border-box",padding:"14px 16px",borderRadius:"14px",background:"#0E1219",border:"1px solid #1E2535",color:"#F0F2F8",fontSize:"14px",fontFamily:"monospace",outline:"none"}}
           />
         </div>
         <div style={{padding:"0 20px"}}>
-          <button onClick={saveKey} disabled={!incomeInput.trim()} style={{width:"100%",height:"54px",borderRadius:"16px",background:incomeInput.trim()?"#00D9A5":"#141923",border:"none",color:incomeInput.trim()?"#000":"#4A5568",fontSize:"15px",fontWeight:"700",cursor:incomeInput.trim()?"pointer":"not-allowed",fontFamily:"'Outfit', sans-serif"}}>
+          <button onClick={saveKey} disabled={!keyInput.trim()} style={{width:"100%",height:"54px",borderRadius:"16px",background:keyInput.trim()?"#00D9A5":"#141923",border:"none",color:keyInput.trim()?"#000":"#4A5568",fontSize:"15px",fontWeight:"700",cursor:keyInput.trim()?"pointer":"not-allowed",fontFamily:"'Outfit', sans-serif"}}>
             Guardar y continuar ✓
           </button>
         </div>
@@ -979,7 +1016,7 @@ Pregunta: ${pQuery.trim()}`;
 }
 
     const root = ReactDOM.createRoot(document.getElementById('root'));
-    root.render(React.createElement(App));
+    root.render(React.createElement(ErrorBoundary, null, React.createElement(App)));
   </script>
 </body>
 </html>
