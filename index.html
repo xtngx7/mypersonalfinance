@@ -326,27 +326,32 @@ function App() {
   //  AI HANDLERS
   // ═══════════════════════════════════════════════════
   const callAI = async (system, messages) => {
-    const key = localStorage.getItem("gemini-key");
+    const key = localStorage.getItem("zai-key");
     if (!key) { setView("apikey"); return null; }
     try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${key}`;
-      const contents = messages.map(m => ({
-        role: m.role === "ai" ? "model" : "user",
-        parts: [{ text: m.text }]
-      }));
-      const res = await fetch(url, {
+      const res = await fetch("https://api.z.ai/api/paas/v4/chat/completions", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${key}`
+        },
         body: JSON.stringify({
-          system_instruction: { parts: [{ text: system }] },
-          contents,
-          generationConfig: { temperature: 0.7, maxOutputTokens: 400 }
+          model: "glm-4.7-flash",
+          max_tokens: 400,
+          temperature: 0.7,
+          messages: [
+            { role: "system", content: system },
+            ...messages.map(m => ({
+              role: m.role === "ai" ? "assistant" : "user",
+              content: m.text
+            }))
+          ]
         })
       });
       if (!res.ok) return `Error HTTP ${res.status}: ${res.statusText}`;
       const d = await res.json();
-      if (d.error) return `Error: ${d.error.message || JSON.stringify(d.error)}`;
-      return d.candidates?.[0]?.content?.parts?.[0]?.text || "Sin respuesta.";
+      if (d.error) return `Error: ${d.error?.message || JSON.stringify(d.error)}`;
+      return d.choices?.[0]?.message?.content || "Sin respuesta.";
     } catch { return "Error de conexión."; }
   };
 
@@ -432,7 +437,7 @@ Pregunta: ${pQuery.trim()}`;
             <div style={{fontSize:"13px",color:C.muted,marginTop:"2px"}}>Semana {wLabel}</div>
           </div>
           <div style={{display:"flex",gap:"8px"}}>
-            <button onClick={()=>setView("apikey")} style={{background:localStorage.getItem("gemini-key")?C.surface:"rgba(255,187,0,0.15)",border:`1px solid ${localStorage.getItem("gemini-key")?C.border:"#FFBB00"}`,color:localStorage.getItem("gemini-key")?C.muted:"#FFBB00",width:"40px",height:"40px",borderRadius:"12px",cursor:"pointer",fontSize:"16px",fontFamily:"'Outfit', sans-serif"}}>🔑</button>
+            <button onClick={()=>setView("apikey")} style={{background:localStorage.getItem("zai-key")?C.surface:"rgba(255,187,0,0.15)",border:`1px solid ${localStorage.getItem("zai-key")?C.border:"#FFBB00"}`,color:localStorage.getItem("zai-key")?C.muted:"#FFBB00",width:"40px",height:"40px",borderRadius:"12px",cursor:"pointer",fontSize:"16px",fontFamily:"'Outfit', sans-serif"}}>🔑</button>
             <button onClick={()=>setShowStats(!showStats)} style={{background:showStats?C.surfaceHigh:C.surface,border:`1px solid ${C.border}`,color:C.text,width:"40px",height:"40px",borderRadius:"12px",cursor:"pointer",fontSize:"18px",fontFamily:"'Outfit', sans-serif"}}>{showStats?"×":"📊"}</button>
           </div>
         </div>
@@ -928,11 +933,11 @@ Pregunta: ${pQuery.trim()}`;
   //  RENDER: API KEY SCREEN
   // ═══════════════════════════════════════════════════
   const renderApiKey = () => {
-    const saved = localStorage.getItem("gemini-key");
+    const saved = localStorage.getItem("zai-key");
     const saveKey = () => {
       const k = keyInput.trim();
       if (!k) return;
-      localStorage.setItem("gemini-key", k);
+      localStorage.setItem("zai-key", k);
       setKeyInput("");
       setView("home");
       popToast("✓ API key guardada");
@@ -942,17 +947,17 @@ Pregunta: ${pQuery.trim()}`;
         <div style={{display:"flex",alignItems:"center",padding:"52px 24px 20px"}}>
           {renderBackBtn({target:"home"})}
           <div>
-            <div style={{fontSize:"17px",fontWeight:"600"}}>🔑 Gemini API Key</div>
-            <div style={{fontSize:"12px",color:"#00D9A5",marginTop:"2px"}}>Gratis · 1500 consultas/día</div>
+            <div style={{fontSize:"17px",fontWeight:"600"}}>🔑 Z.ai API Key</div>
+            <div style={{fontSize:"12px",color:"#00D9A5",marginTop:"2px"}}>GLM-4.7-Flash · super barato · muy rápido</div>
           </div>
         </div>
         <div style={{margin:"0 20px 20px",padding:"16px 20px",background:"#0E1219",borderRadius:"16px",border:"1px solid #1E2535"}}>
           <div style={{fontSize:"13px",color:"#4A5568",lineHeight:"1.7"}}>
-            <strong style={{color:"#F0F2F8"}}>Cómo obtenerla (2 min, gratis):</strong><br/>
-            1. Ve a <strong style={{color:"#00D9A5"}}>aistudio.google.com</strong><br/>
-            2. Clic en <strong style={{color:"#F0F2F8"}}>"Get API key"</strong><br/>
-            3. <strong style={{color:"#F0F2F8"}}>"Create API key"</strong> → copia<br/>
-            4. Pégala aquí abajo
+            <strong style={{color:"#F0F2F8"}}>Cómo obtenerla (2 min):</strong><br/>
+            1. Ve a <strong style={{color:"#00D9A5"}}>z.ai/manage-apikey/apikey-list</strong><br/>
+            2. Clic en <strong style={{color:"#F0F2F8"}}>"Create API Key"</strong><br/>
+            3. Copia la key<br/>
+            4. Pégala aquí
           </div>
         </div>
         {saved && (
@@ -964,7 +969,7 @@ Pregunta: ${pQuery.trim()}`;
           <input
             value={keyInput}
             onChange={e=>setKeyInput(e.target.value)}
-            placeholder="AIza..."
+            placeholder="sk-..."
             type="password"
             style={{width:"100%",boxSizing:"border-box",padding:"14px 16px",borderRadius:"14px",background:"#0E1219",border:"1px solid #1E2535",color:"#F0F2F8",fontSize:"14px",fontFamily:"monospace",outline:"none"}}
           />
@@ -975,7 +980,7 @@ Pregunta: ${pQuery.trim()}`;
           </button>
         </div>
         {saved && (
-          <button onClick={()=>{localStorage.removeItem("gemini-key");setView("home");popToast("Key eliminada");}} style={{display:"block",margin:"12px auto 0",background:"transparent",border:"none",color:"#4A5568",fontSize:"13px",cursor:"pointer",fontFamily:"'Outfit', sans-serif"}}>
+          <button onClick={()=>{localStorage.removeItem("zai-key");setView("home");popToast("Key eliminada");}} style={{display:"block",margin:"12px auto 0",background:"transparent",border:"none",color:"#4A5568",fontSize:"13px",cursor:"pointer",fontFamily:"'Outfit', sans-serif"}}>
             Borrar key guardada
           </button>
         )}
