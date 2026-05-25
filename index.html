@@ -2,7 +2,9 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no, maximum-scale=1.0" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="data:application/manifest+json,%7B%22name%22:%22Mis%20Finanzas%22,%22short_name%22:%22Finanzas%22,%22start_url%22:%22/index.html%22,%22display%22:%22fullscreen%22,%22background_color%22:%22%2307090F%22,%22theme_color%22:%22%2300D9A5%22,%22icons%22:[{%22src%22:%22data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%20192%20192%27%3E%3Crect%20fill=%27%2307090F%27%20width=%27192%27%20height=%27192%27/%3E%3Ctext%20x=%2746%27%20y=%27130%27%20font-size=%27120%27%3E%F0%9F%92%B0%3C/text%3E%3C/svg%3E%22,%22sizes%22:%22192x192%22,%22type%22:%22image/svg+xml%22}]%7D" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Mis Finanzas" />
@@ -15,6 +17,12 @@
 </head>
 <body>
   <div id="root"></div>
+  <div id="loading-spinner" style="position:fixed;top:0;left:0;right:0;bottom:0;background:#07090F;display:flex;align-items:center;justify-content:center;z-index:9999;font-family:sans-serif">
+    <div style="text-align:center">
+      <div style="font-size:48px;margin-bottom:16px">⏳</div>
+      <div style="color:#F0F2F8;font-size:14px">Cargando...</div>
+    </div>
+  </div>
   <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
   <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
@@ -110,6 +118,25 @@ const SYS_FRENO = `Eres el freno de impulsos de Antonio (TDAH). Creas fricción 
 REGLAS: Exactamente 2 preguntas. P1: necesidad real. P2: impacto semanal o alternativa. Máx 2 líneas cada una. Al final de P2 escribe: DECISION_TIME`;
 
 // ═══════════════════════════════════════════════════
+//  ERROR BOUNDARY
+// ═══════════════════════════════════════════════════
+class ErrorBoundary extends React.Component {
+  constructor(props) { super(props); this.state = { hasError: false, error: null }; }
+  static getDerivedStateFromError(error) { return { hasError: true, error }; }
+  render() {
+    if (this.state.hasError) {
+      return React.createElement('div', { style: { width: '100%', maxWidth: '390px', minHeight: '100vh', background: '#07090F', fontFamily: "'Outfit', sans-serif", color: '#F0F2F8', margin: '0 auto', padding: '40px 24px', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' } },
+        React.createElement('div', { style: { fontSize: '48px', marginBottom: '16px' } }, '😵'),
+        React.createElement('div', { style: { fontSize: '17px', fontWeight: '600', marginBottom: '12px', textAlign: 'center' } }, 'Algo salió mal'),
+        React.createElement('div', { style: { fontSize: '13px', color: '#4A5568', marginBottom: '24px', textAlign: 'center', lineHeight: '1.6' } }, this.state.error?.message || 'La app encontró un error inesperado.'),
+        React.createElement('button', { onClick: () => window.location.reload(), style: { padding: '12px 24px', borderRadius: '12px', background: '#00D9A5', border: 'none', color: '#000', fontSize: '15px', fontWeight: '700', cursor: 'pointer', fontFamily: "'Outfit', sans-serif" } }, 'Recargar')
+      );
+    }
+    return this.props.children;
+  }
+}
+
+// ═══════════════════════════════════════════════════
 //  MAIN COMPONENT
 // ═══════════════════════════════════════════════════
 function App() {
@@ -159,11 +186,17 @@ function App() {
   const [editIncome,    setEditIncome]    = useState(false);
   const [incomeInput,   setIncomeInput]   = useState("");
   const [weeklyInput,   setWeeklyInput]   = useState("");
+  const [keyInput,      setKeyInput]      = useState("");
+
+  // ── Streak & improvements ──
+  const [quickButtons,  setQuickButtons]  = useState([{label:"Comida 10€",cat:"comida",amt:10},{label:"Café 3€",cat:"comida",amt:3},{label:"Transporte 2€",cat:"transporte",amt:2}]);
 
   // ── Toast & refs ──
   const [toast,       setToast]       = useState(null);
   const mondayShown   = useRef(false);
   const frenoEndRef   = useRef(null);
+
+  useEffect(()=>{ const s=document.getElementById('loading-spinner'); if(s) s.style.display='none'; },[]);
 
   // ═══════════════════════════════════════════════════
   //  DERIVED VALUES (always up to date, no stale state)
@@ -200,20 +233,22 @@ function App() {
     })();
   },[]);
 
-  const saveTxns = async d => { try { localStorage.setItem(KEY,      JSON.stringify(d)); } catch {} };
-  const saveSubs = async d => { try { localStorage.setItem(KEY_SUBS, JSON.stringify(d)); } catch {} };
-  const saveCfgS = async d => { try { localStorage.setItem(KEY_CFG,  JSON.stringify(d)); } catch {} };
+  const saveTxns = async d => { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch (e) { popToast("⚠️ Error al guardar gastos"); console.error(e); } };
+  const saveSubs = async d => { try { localStorage.setItem(KEY_SUBS, JSON.stringify(d)); } catch (e) { popToast("⚠️ Error al guardar fijos"); console.error(e); } };
+  const saveCfgS = async d => { try { localStorage.setItem(KEY_CFG, JSON.stringify(d)); } catch (e) { popToast("⚠️ Error al guardar config"); console.error(e); } };
 
   // ── Monday check-in ──
   useEffect(()=>{
-    if (mondayShown.current||txns.length===0) return;
+    const today = new Date().toISOString().split('T')[0];
+    const lastMondayShown = localStorage.getItem('mondayShown-date');
+    if (lastMondayShown===today||txns.length===0) return;
     if (new Date().getDay()!==1) return;
     const { s:ls, e:le } = lastWeekBounds();
     const lwt = txns.filter(t=>{ const d=new Date(t.date); return d>=ls&&d<=le; });
     if (!lwt.length) return;
     const totalSpent = lwt.reduce((a,t)=>a+t.amount,0);
     const byCategory = CATS.map(c=>({...c,total:lwt.filter(t=>t.category===c.id).reduce((s,t)=>s+t.amount,0)})).filter(c=>c.total>0).sort((a,b)=>b.total-a.total);
-    setLastWeekStats({totalSpent,byCategory}); setMondayModal(true); mondayShown.current=true;
+    setLastWeekStats({totalSpent,byCategory}); setMondayModal(true); localStorage.setItem('mondayShown-date',today);
   },[txns]);
 
   useEffect(()=>{ frenoEndRef.current?.scrollIntoView({behavior:"smooth"}); },[frenoMsgs,frenoLoading]);
@@ -253,8 +288,10 @@ function App() {
     } else {
       up = [{id:Date.now(),amount:a,category:selCat,note:noteVal.trim(),date:new Date().toISOString()},...txns];
     }
+    const newSpent = up.filter(t=>{ const d=new Date(t.date); return d>=ws&&d<=we; }).reduce((a,t)=>a+t.amount, 0);
+    const newRem = WEEKLY - newSpent;
     setTxns(up); await saveTxns(up);
-    const after = rem - (editId ? 0 : a);
+    const after = newRem;
     setView("home");
     if (editId) popToast("✓ Gasto actualizado");
     else if (after>=0) popToast(`✓ Apuntado · Quedan €${after.toFixed(2)}`);
@@ -269,7 +306,9 @@ function App() {
   //  SUBS & CONFIG HANDLERS
   // ═══════════════════════════════════════════════════
   const commitSub = async (id, form) => {
-    const up = subs.map(s => s.id===id ? {...s,...form,amount:parseFloat(form.amount)||s.amount,billingDay:parseInt(form.billingDay)||s.billingDay} : s);
+    const bd = parseInt(form.billingDay)||1;
+    if (bd<1||bd>31) { popToast("⚠️ Día debe estar entre 1-31"); return; }
+    const up = subs.map(s => s.id===id ? {...s,...form,amount:parseFloat(form.amount)||s.amount,billingDay:bd} : s);
     setSubs(up); await saveSubs(up); setEditingSubId(null); popToast("✓ Guardado");
   };
 
@@ -279,7 +318,9 @@ function App() {
 
   const addSub = async () => {
     if (!newForm.name.trim()||!newForm.amount) return;
-    const ns = {id:`c-${Date.now()}`,name:newForm.name.trim(),amount:parseFloat(newForm.amount)||0,icon:newForm.icon,active:true,billingDay:parseInt(newForm.billingDay)||1};
+    const bd = parseInt(newForm.billingDay)||1;
+    if (bd<1||bd>31) { popToast("⚠️ Día debe estar entre 1-31"); return; }
+    const ns = {id:`c-${Date.now()}`,name:newForm.name.trim(),amount:parseFloat(newForm.amount)||0,icon:newForm.icon,active:true,billingDay:bd};
     const up = [...subs,ns]; setSubs(up); await saveSubs(up);
     setAddingNew(false); setNewForm({name:"",amount:"",icon:"💳",billingDay:"1"}); popToast(`✓ ${ns.name} añadido`);
   };
@@ -290,26 +331,32 @@ function App() {
   //  AI HANDLERS
   // ═══════════════════════════════════════════════════
   const callAI = async (system, messages) => {
-    const key = localStorage.getItem("gemini-key");
+    const key = localStorage.getItem("zai-key");
     if (!key) { setView("apikey"); return null; }
     try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${key}`;
-      const contents = messages.map(m => ({
-        role: m.role === "ai" ? "model" : "user",
-        parts: [{ text: m.text }]
-      }));
-      const res = await fetch(url, {
+      const res = await fetch("https://api.z.ai/api/paas/v4/chat/completions", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${key}`
+        },
         body: JSON.stringify({
-          system_instruction: { parts: [{ text: system }] },
-          contents,
-          generationConfig: { temperature: 0.7, maxOutputTokens: 400 }
+          model: "glm-4.7-flash",
+          max_tokens: 400,
+          temperature: 0.7,
+          messages: [
+            { role: "system", content: system },
+            ...messages.map(m => ({
+              role: m.role === "ai" ? "assistant" : "user",
+              content: m.text
+            }))
+          ]
         })
       });
+      if (!res.ok) return `Error HTTP ${res.status}: ${res.statusText}`;
       const d = await res.json();
-      if (d.error) return `Error: ${d.error.message}`;
-      return d.candidates?.[0]?.content?.parts?.[0]?.text || "Sin respuesta.";
+      if (d.error) return `Error: ${d.error?.message || JSON.stringify(d.error)}`;
+      return d.choices?.[0]?.message?.content || "Sin respuesta.";
     } catch { return "Error de conexión."; }
   };
 
@@ -339,6 +386,42 @@ Pregunta: ${pQuery.trim()}`;
     setFrenoMsgs([...msgs,{role:"ai",text:r.replace("DECISION_TIME","").trim()}]);
     if (done) setFrenoDecision(true);
     setFrenoLoading(false);
+  };
+
+  // ═══════════════════════════════════════════════════
+  //  HELPERS: Streak, Export, Haptic
+  // ═══════════════════════════════════════════════════
+  const haptic = () => { if (navigator.vibrate) navigator.vibrate(50); };
+  const calcStreak = () => {
+    let streak = 0;
+    for (let i = 0; i < 52; i++) {
+      const { s:ws, e:we } = weekBoundsOffset(-i);
+      const wtxns = txns.filter(t=>{ const d=new Date(t.date); return d>=ws&&d<=we; });
+      const spent = wtxns.reduce((a,t)=>a+t.amount, 0);
+      const weekBudget = WEEKLY;
+      if (spent <= weekBudget) streak++; else break;
+    }
+    return streak;
+  };
+  const exportData = () => {
+    const data = { txns, subs, cfg, exportDate: new Date().toISOString() };
+    const json = JSON.stringify(data, null, 2);
+    const blob = new Blob([json], {type: 'application/json'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `mis-finanzas-${new Date().toISOString().split('T')[0]}.json`;
+    a.click();
+    haptic();
+    popToast('✓ Datos exportados');
+  };
+  const addQuickExpense = (cat, amt) => {
+    const up = [{id:Date.now(),amount:amt,category:cat,note:"",date:new Date().toISOString()},...txns];
+    setTxns(up); saveTxns(up); haptic();
+    const newSpent = up.filter(t=>{ const d=new Date(t.date); return d>=ws&&d<=we; }).reduce((a,t)=>a+t.amount, 0);
+    const newRem = WEEKLY - newSpent;
+    if (newRem>=0) popToast(`✓ +${amt}€ · Quedan €${newRem.toFixed(2)}`);
+    else popToast(`+${amt}€ · Pasado €${Math.abs(newRem).toFixed(2)} ⚠️`);
   };
 
   // ═══════════════════════════════════════════════════
@@ -395,7 +478,7 @@ Pregunta: ${pQuery.trim()}`;
             <div style={{fontSize:"13px",color:C.muted,marginTop:"2px"}}>Semana {wLabel}</div>
           </div>
           <div style={{display:"flex",gap:"8px"}}>
-            <button onClick={()=>setView("apikey")} style={{background:localStorage.getItem("gemini-key")?C.surface:"rgba(255,187,0,0.15)",border:`1px solid ${localStorage.getItem("gemini-key")?C.border:"#FFBB00"}`,color:localStorage.getItem("gemini-key")?C.muted:"#FFBB00",width:"40px",height:"40px",borderRadius:"12px",cursor:"pointer",fontSize:"16px",fontFamily:"'Outfit', sans-serif"}}>🔑</button>
+            <button onClick={()=>setView("apikey")} style={{background:localStorage.getItem("zai-key")?C.surface:"rgba(255,187,0,0.15)",border:`1px solid ${localStorage.getItem("zai-key")?C.border:"#FFBB00"}`,color:localStorage.getItem("zai-key")?C.muted:"#FFBB00",width:"40px",height:"40px",borderRadius:"12px",cursor:"pointer",fontSize:"16px",fontFamily:"'Outfit', sans-serif"}}>🔑</button>
             <button onClick={()=>setShowStats(!showStats)} style={{background:showStats?C.surfaceHigh:C.surface,border:`1px solid ${C.border}`,color:C.text,width:"40px",height:"40px",borderRadius:"12px",cursor:"pointer",fontSize:"18px",fontFamily:"'Outfit', sans-serif"}}>{showStats?"×":"📊"}</button>
           </div>
         </div>
@@ -417,6 +500,11 @@ Pregunta: ${pQuery.trim()}`;
             <span>Semana <strong style={{color:C.text}}>€{WEEKLY.toFixed(2)}</strong></span>
           </div>
         </div>
+
+        {/* Streak */}
+        {calcStreak()>0&&<div style={{margin:"0 20px 16px",padding:"14px 16px",background:"rgba(255,187,0,0.1)",borderRadius:"14px",border:"1px solid #FFBB00"}}>
+          <div style={{fontSize:"13px",color:"#FFBB00",fontWeight:"600"}}>🔥 {calcStreak()} semanas en presupuesto</div>
+        </div>}
 
         {/* Alerts */}
         {alerts.map(a=>(
@@ -450,6 +538,16 @@ Pregunta: ${pQuery.trim()}`;
         {/* Action buttons */}
         <div style={{margin:"0 20px 28px"}}>
           <button onClick={openAdd} style={{width:"100%",height:"58px",borderRadius:"18px",background:accent,border:"none",color:"#000",fontSize:"15px",fontWeight:"700",cursor:"pointer",fontFamily:"'Outfit', sans-serif",WebkitTapHighlightColor:"transparent",marginBottom:"12px"}}>+ Añadir gasto</button>
+
+          {/* Quick buttons */}
+          <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:"8px",marginBottom:"10px"}}>
+            {quickButtons.map((q,i)=>(
+              <button key={i} onClick={()=>addQuickExpense(q.cat,q.amt)} style={{height:"44px",borderRadius:"12px",background:C.surface,border:`1px solid ${C.border}`,color:C.text,fontSize:"12px",fontWeight:"500",cursor:"pointer",fontFamily:"'Outfit', sans-serif"}}>
+                {q.label}
+              </button>
+            ))}
+          </div>
+
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"10px",marginBottom:"10px"}}>
             {[["✨ ¿Puedo?","puedo"],["⚡ Freno","freno"],["📅 Historial","historial"],["📊 Mensual","mensual"]].map(([label,v])=>(
               <button key={v} onClick={()=>{ if(v==="historial") setHistOffset(-1); setView(v); if(v==="puedo"){setPQuery("");setPResp(null);setPLoading(false);} if(v==="freno"){setFrenoInput("");setFrenoMsgs([]);setFrenoDecision(false);setFrenoLoading(false);} }} style={{height:"52px",borderRadius:"16px",background:C.surface,border:`1px solid ${C.border}`,color:C.text,fontSize:"13px",fontWeight:"600",cursor:"pointer",fontFamily:"'Outfit', sans-serif",WebkitTapHighlightColor:"transparent"}}>{label}</button>
@@ -825,6 +923,9 @@ Pregunta: ${pQuery.trim()}`;
         </div>
 
         {!addingNew&&<button onClick={()=>{setAddingNew(true);setEditingSubId(null);}} style={{display:"block",margin:"12px 20px 0",width:"calc(100% - 40px)",height:"48px",borderRadius:"14px",background:"transparent",border:`1px dashed ${C.border}`,color:C.muted,fontSize:"14px",fontWeight:"600",cursor:"pointer",fontFamily:"'Outfit', sans-serif"}}>+ Añadir gasto fijo</button>}
+
+        {/* Export button */}
+        <button onClick={exportData} style={{display:"block",margin:"16px 20px 0",width:"calc(100% - 40px)",height:"48px",borderRadius:"14px",background:C.surface,border:`1px solid ${C.border}`,color:C.muted,fontSize:"14px",fontWeight:"600",cursor:"pointer",fontFamily:"'Outfit', sans-serif"}}>📥 Exportar datos (JSON)</button>
       </div>
     );
   };
@@ -891,12 +992,12 @@ Pregunta: ${pQuery.trim()}`;
   //  RENDER: API KEY SCREEN
   // ═══════════════════════════════════════════════════
   const renderApiKey = () => {
-    const saved = localStorage.getItem("gemini-key");
+    const saved = localStorage.getItem("zai-key");
     const saveKey = () => {
-      const k = incomeInput.trim();
+      const k = keyInput.trim();
       if (!k) return;
-      localStorage.setItem("gemini-key", k);
-      setIncomeInput("");
+      localStorage.setItem("zai-key", k);
+      setKeyInput("");
       setView("home");
       popToast("✓ API key guardada");
     };
@@ -905,17 +1006,17 @@ Pregunta: ${pQuery.trim()}`;
         <div style={{display:"flex",alignItems:"center",padding:"52px 24px 20px"}}>
           {renderBackBtn({target:"home"})}
           <div>
-            <div style={{fontSize:"17px",fontWeight:"600"}}>🔑 Gemini API Key</div>
-            <div style={{fontSize:"12px",color:"#00D9A5",marginTop:"2px"}}>Gratis · 1500 consultas/día</div>
+            <div style={{fontSize:"17px",fontWeight:"600"}}>🔑 Z.ai API Key</div>
+            <div style={{fontSize:"12px",color:"#00D9A5",marginTop:"2px"}}>GLM-4.7-Flash · super barato · muy rápido</div>
           </div>
         </div>
         <div style={{margin:"0 20px 20px",padding:"16px 20px",background:"#0E1219",borderRadius:"16px",border:"1px solid #1E2535"}}>
           <div style={{fontSize:"13px",color:"#4A5568",lineHeight:"1.7"}}>
-            <strong style={{color:"#F0F2F8"}}>Cómo obtenerla (2 min, gratis):</strong><br/>
-            1. Ve a <strong style={{color:"#00D9A5"}}>aistudio.google.com</strong><br/>
-            2. Clic en <strong style={{color:"#F0F2F8"}}>"Get API key"</strong><br/>
-            3. <strong style={{color:"#F0F2F8"}}>"Create API key"</strong> → copia<br/>
-            4. Pégala aquí abajo
+            <strong style={{color:"#F0F2F8"}}>Cómo obtenerla (2 min):</strong><br/>
+            1. Ve a <strong style={{color:"#00D9A5"}}>z.ai/manage-apikey/apikey-list</strong><br/>
+            2. Clic en <strong style={{color:"#F0F2F8"}}>"Create API Key"</strong><br/>
+            3. Copia la key<br/>
+            4. Pégala aquí
           </div>
         </div>
         {saved && (
@@ -925,20 +1026,20 @@ Pregunta: ${pQuery.trim()}`;
         )}
         <div style={{margin:"0 20px 14px"}}>
           <input
-            value={incomeInput}
-            onChange={e=>setIncomeInput(e.target.value)}
-            placeholder="AIza..."
+            value={keyInput}
+            onChange={e=>setKeyInput(e.target.value)}
+            placeholder="sk-..."
             type="password"
             style={{width:"100%",boxSizing:"border-box",padding:"14px 16px",borderRadius:"14px",background:"#0E1219",border:"1px solid #1E2535",color:"#F0F2F8",fontSize:"14px",fontFamily:"monospace",outline:"none"}}
           />
         </div>
         <div style={{padding:"0 20px"}}>
-          <button onClick={saveKey} disabled={!incomeInput.trim()} style={{width:"100%",height:"54px",borderRadius:"16px",background:incomeInput.trim()?"#00D9A5":"#141923",border:"none",color:incomeInput.trim()?"#000":"#4A5568",fontSize:"15px",fontWeight:"700",cursor:incomeInput.trim()?"pointer":"not-allowed",fontFamily:"'Outfit', sans-serif"}}>
+          <button onClick={saveKey} disabled={!keyInput.trim()} style={{width:"100%",height:"54px",borderRadius:"16px",background:keyInput.trim()?"#00D9A5":"#141923",border:"none",color:keyInput.trim()?"#000":"#4A5568",fontSize:"15px",fontWeight:"700",cursor:keyInput.trim()?"pointer":"not-allowed",fontFamily:"'Outfit', sans-serif"}}>
             Guardar y continuar ✓
           </button>
         </div>
         {saved && (
-          <button onClick={()=>{localStorage.removeItem("gemini-key");setView("home");popToast("Key eliminada");}} style={{display:"block",margin:"12px auto 0",background:"transparent",border:"none",color:"#4A5568",fontSize:"13px",cursor:"pointer",fontFamily:"'Outfit', sans-serif"}}>
+          <button onClick={()=>{localStorage.removeItem("zai-key");setView("home");popToast("Key eliminada");}} style={{display:"block",margin:"12px auto 0",background:"transparent",border:"none",color:"#4A5568",fontSize:"13px",cursor:"pointer",fontFamily:"'Outfit', sans-serif"}}>
             Borrar key guardada
           </button>
         )}
@@ -954,13 +1055,18 @@ Pregunta: ${pQuery.trim()}`;
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Space+Mono:wght@400;700&display=swap');
         * { box-sizing: border-box; margin: 0; padding: 0; }
-        button { transition: transform 0.1s, background 0.15s; }
+        html, body { width: 100%; height: 100%; }
+        button { transition: transform 0.1s, background 0.15s; -webkit-user-select: none; user-select: none; min-height: 44px; }
         button:active { transform: scale(0.96); }
+        input, textarea { -webkit-user-select: text; user-select: text; }
         input::placeholder, textarea::placeholder { color: #2D3748; }
         textarea { scrollbar-width: none; }
         ::-webkit-scrollbar { display: none; }
         @keyframes fadePulse { 0%,100%{ opacity:.3; } 50%{ opacity:1; } }
         input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; }
+        @supports (padding: max(0px)) {
+          body { padding-left: max(0px, env(safe-area-inset-left)); padding-right: max(0px, env(safe-area-inset-right)); padding-bottom: max(0px, env(safe-area-inset-bottom)); }
+        }
       `}</style>
       <div style={base}>
         {view==="home"      && renderHome()}
@@ -979,7 +1085,22 @@ Pregunta: ${pQuery.trim()}`;
 }
 
     const root = ReactDOM.createRoot(document.getElementById('root'));
-    root.render(React.createElement(App));
+    root.render(React.createElement(ErrorBoundary, null, React.createElement(App)));
+
+    if ('serviceWorker' in navigator) {
+      const sw = `
+        const CACHE = 'mis-finanzas-v2';
+        const URLs = ['/', '/index.html'];
+        self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(URLs))); });
+        self.addEventListener('fetch', e => {
+          if (e.request.method !== 'GET') return;
+          e.respondWith(caches.match(e.request).then(r => r || fetch(e.request).then(r => { caches.open(CACHE).then(c => c.put(e.request, r.clone())); return r; }).catch(() => new Response('Offline'))));
+        });
+      `;
+      const blob = new Blob([sw], {type: 'application/javascript'});
+      const url = URL.createObjectURL(blob);
+      navigator.serviceWorker.register(url).catch(() => {});
+    }
   </script>
 </body>
 </html>
